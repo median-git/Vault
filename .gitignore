@@ -1,0 +1,43 @@
+# --- Python / Flask / Backend ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+venv/
+.venv/
+env/
+ENV/
+instance/
+*.log
+
+# --- Databases & Sensitive Keys ---
+databases/
+*.db
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# --- Node / React / Vite (Frontend) ---
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
+node_modules/
+dist/
+*.local
+
+# --- Editors & OS ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
