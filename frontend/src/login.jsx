@@ -28,7 +28,7 @@ function Login() {
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-header">
-          <h1 className="auth-title">LabVault</h1>
+          <h1 className="auth-title">Vault</h1>
           <p className="auth-subtitle">Welcome !</p>
         </div>
 
