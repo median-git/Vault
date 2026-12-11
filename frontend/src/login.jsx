@@ -1,7 +1,7 @@
 import { useState } from "react";
 import "./login.css";
 
-function Login() {
+function Login({ onLoginSuccess }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -19,6 +19,11 @@ function Login() {
 
       const data = await response.json();
       setMessage(data.message || data.error || "answer recieved");
+
+      if (endpoint === "/api/login" && response.ok && data.logged_in && onLoginSuccess) {
+        onLoginSuccess(data.user || username.trim());
+      }
+        
     } catch {
       setMessage("can't connect to Flask");
     }

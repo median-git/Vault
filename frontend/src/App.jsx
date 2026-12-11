@@ -1,13 +1,20 @@
-import { useState } from 'react'
-import Login from './login.jsx'
+import { useState } from "react";
+import Login from "./login.jsx";
+import Dashboard from "./Dashboard.jsx";
 
 function App() {
+  const [currentUser, setCurrentUser] = useState(null);
+
+  if (!currentUser) {
+    return <Login onLoginSuccess={(user) => setCurrentUser(user)} />;
+  }
 
   return (
-    <>
-      <Login/>
-    </>
-  )
+    <Dashboard
+      username={currentUser}
+      onLogout={() => setCurrentUser(null)}
+    />
+  );
 }
 
-export default App
+export default App;

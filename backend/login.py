@@ -64,9 +64,16 @@ def login():
       ).fetchone()
     conn.commit()
     if loginfo and check_password_hash(loginfo["password"], password):
-      return jsonify({"message":f"Welcome back {username}!"})
+      return jsonify({
+        "logged_in":True,
+        "user":username,
+        "message":f"Welcome back {username}!"
+      })
     else:
-      return jsonify({"message":"Invalid Credintials"})
+      return jsonify({
+        "logged_in":False,
+        "message":"Invalid Credintials",
+      })
 
 if __name__ == "__main__":
   init_db()
