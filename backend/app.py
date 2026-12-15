@@ -3,7 +3,7 @@ from flask_cors import CORS
 import sqlite3
 from werkzeug.security import check_password_hash, generate_password_hash
 
-db = "../databases/login.db"
+db = "../databases/app.db"
 
 def get_conn():
     conn = sqlite3.connect(db, timeout=15)
@@ -22,6 +22,16 @@ def init_db():
       """
     )
     conn.commit()
+    conn.execute(
+      """
+      CREATE TABLE IF NOT EXISTS secrets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL
+      )
+      """
+    )
 
 app = Flask(__name__)
 CORS(app)
@@ -74,6 +84,65 @@ def login():
         "logged_in":False,
         "message":"Invalid Credintials",
       })
+
+@app.route("/api/secrets", methods=["POST"])
+def add_secret():
+  data = request.get_json(silent=True) or {}
+  username = (data.get("username") or "").strip()
+  title = (data.get("title") or "").strip()
+  content = data.get("content") or ""
+
+  if not username or not title or not content:
+    return jsonify({"error": "username, title, and content are required"}), 400
+
+  with get_conn() as conn:
+    user = conn.execute(
+      "SELECT id FROM users WHERE username = ?",
+      (username,)
+    ).fetchone()
+
+    if not user:
+      return jsonify({"error": "user not found"}), 404
+
+    conn.execute(
+      """
+      INSERT INTO secrets (user_id, title, content)
+      VALUES (?, ?, ?)
+      """,
+      (user["id"], title, content)
+    )
+    conn.commit()
+
+  return jsonify({"message": "secret saved", "user_id": user["id"]}), 201
+
+@app.route("/api/secrets", methods=["GET"])
+def get_secrets():
+  username = (request.args.get("username") or "").strip()
+
+  if not username:
+    return jsonify({"error": "username is required"}), 400
+
+  with get_conn() as conn:
+    user = conn.execute(
+      "SELECT id FROM users WHERE username = ?",
+      (username,)
+    ).fetchone()
+
+    if not user:
+      return jsonify({"error": "user not found"}), 404
+
+    rows = conn.execute(
+      """
+      SELECT id, title, content FROM secrets WHERE user_id = ?
+      """,
+      (user["id"],)
+    ).fetchall()
+
+  secrets = [
+    {"id": row["id"], "title": row["title"], "content": row["content"]}
+    for row in rows
+  ]
+  return jsonify({"secrets": secrets}), 200
 
 if __name__ == "__main__":
   init_db()
