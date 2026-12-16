@@ -1,9 +1,14 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import sqlite3
+import time
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = "../databases/app.db"
+
+failed_attempts = {}
+MAX_ATTEMPTS = 5
+BLOCK_TIME = 60  # seconds
 
 def get_conn():
     conn = sqlite3.connect(db, timeout=15)
@@ -32,6 +37,7 @@ def init_db():
       )
       """
     )
+    conn.commit()
 
 app = Flask(__name__)
 CORS(app)
@@ -60,11 +66,26 @@ def signup():
 
 @app.route("/api/login", methods=["POST"])
 def login():
+  client_ip = request.remote_addr
+  record = failed_attempts.get(client_ip)
+
+  if record and record["count"] >= MAX_ATTEMPTS:
+    elapsed = time.time() - record["last_try"]
+    if elapsed < BLOCK_TIME:
+      remaining = int(BLOCK_TIME - elapsed)
+      return jsonify({
+        "logged_in": False,
+        "message": f"Too many attempts. Try again in {remaining}s"
+      }), 429
+    else:
+      failed_attempts.pop(client_ip, None)
+
   data = request.get_json(silent=True) or {}
   username = (data.get("username") or "").strip()
   password = data.get("password") or ""
   if not username or not password:
     return jsonify({"error": "username and password are required"}), 400
+
   with get_conn() as conn:
     loginfo = conn.execute(
       """
@@ -74,12 +95,15 @@ def login():
       ).fetchone()
     conn.commit()
     if loginfo and check_password_hash(loginfo["password"], password):
+      failed_attempts.pop(client_ip, None)
       return jsonify({
         "logged_in":True,
         "user":username,
         "message":f"Welcome back {username}!"
       })
     else:
+      current_count = failed_attempts.get(client_ip, {"count": 0})["count"] + 1
+      failed_attempts[client_ip] = {"count": current_count, "last_try": time.time()}
       return jsonify({
         "logged_in":False,
         "message":"Invalid Credintials",
@@ -147,4 +171,3 @@ def get_secrets():
 if __name__ == "__main__":
   init_db()
   app.run(host="127.0.0.1", port=5000, debug=True)
-  
