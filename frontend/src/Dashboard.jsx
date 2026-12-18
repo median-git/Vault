@@ -6,6 +6,10 @@ function Dashboard({ username, onLogout }) {
   const [statusMessage, setStatusMessage] = useState("");
   const [secrets, setSecrets] = useState([]);
 
+  const [editingId, setEditingId] = useState(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
+
   async function fetchSecrets() {
     try {
       const response = await fetch(
@@ -44,6 +48,76 @@ function Dashboard({ username, onLogout }) {
         setTitle("");
         setContent("");
         fetchSecrets();
+      }
+    } catch {
+      setStatusMessage("can't connect to Flask");
+    }
+  }
+
+  function startEdit(item) {
+    setEditingId(item.id);
+    setEditTitle(item.title);
+    setEditContent(item.content);
+    setStatusMessage("");
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditTitle("");
+    setEditContent("");
+  }
+
+  async function handleUpdateSecret(id) {
+    setStatusMessage("");
+    try {
+      const response = await fetch(`http://127.0.0.1:5000/api/secrets/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: editTitle, content: editContent }),
+      });
+      const data = await response.json();
+      setStatusMessage(data.message || data.error || "updated");
+
+      if (response.ok) {
+        cancelEdit();
+        fetchSecrets();
+      }
+    } catch {
+      setStatusMessage("can't connect to Flask");
+    }
+  }
+
+  async function handleDeleteSecret(id) {
+    setStatusMessage("");
+    try {
+      const response = await fetch(`http://127.0.0.1:5000/api/secrets/${id}`, {
+        method: "DELETE",
+      });
+      const data = await response.json();
+      setStatusMessage(data.message || data.error || "deleted");
+
+      if (response.ok) {
+        if (editingId === id) cancelEdit();
+        fetchSecrets();
+      }
+    } catch {
+      setStatusMessage("can't connect to Flask");
+    }
+  }
+
+  async function handleDeleteAccount() {
+    setStatusMessage("");
+    try {
+      const response = await fetch("http://127.0.0.1:5000/api/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username }),
+      });
+      const data = await response.json();
+      if (response.ok) {
+        onLogout();
+      } else {
+        setStatusMessage(data.error || data.message || "failed to delete account");
       }
     } catch {
       setStatusMessage("can't connect to Flask");
@@ -95,9 +169,67 @@ function Dashboard({ username, onLogout }) {
             secrets.map((item) => (
               <div
                 key={item.id}
-                style={{ textAlign: "left", marginBottom: "8px" }}
+                style={{
+                  textAlign: "left",
+                  marginBottom: "12px",
+                  paddingBottom: "8px",
+                  borderBottom: "1px solid #334155",
+                }}
               >
-                <strong>{item.title}</strong>: {item.content}
+                {editingId === item.id ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    <input
+                      className="auth-input"
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                    />
+                    <input
+                      className="auth-input"
+                      type="text"
+                      value={editContent}
+                      onChange={(e) => setEditContent(e.target.value)}
+                    />
+                    <div className="auth-actions">
+                      <button
+                        className="btn btn-primary"
+                        type="button"
+                        onClick={() => handleUpdateSecret(item.id)}
+                      >
+                        Save
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        type="button"
+                        onClick={cancelEdit}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ marginBottom: "6px" }}>
+                      <strong>{item.title}</strong>: {item.content}
+                    </div>
+                    <div className="auth-actions">
+                      <button
+                        className="btn btn-secondary"
+                        type="button"
+                        onClick={() => startEdit(item)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        type="button"
+                        onClick={() => handleDeleteSecret(item.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             ))
           )}
@@ -110,6 +242,14 @@ function Dashboard({ username, onLogout }) {
             onClick={onLogout}
           >
             Log out
+          </button>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            style={{ backgroundColor: "#7f1d1d" }}
+            onClick={handleDeleteAccount}
+          >
+            Delete Account
           </button>
         </div>
       </div>
