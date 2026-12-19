@@ -10,14 +10,18 @@ function Dashboard({ username, onLogout }) {
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
 
+  const [deletePassword, setDeletePassword] = useState("");
+
   async function fetchSecrets() {
     try {
-      const response = await fetch(
-        `http://127.0.0.1:5000/api/secrets?username=${encodeURIComponent(username)}`
-      );
+      const response = await fetch("http://localhost:5000/api/secrets", {
+        credentials: "include",
+      });
       const data = await response.json();
       if (response.ok && Array.isArray(data.secrets)) {
         setSecrets(data.secrets);
+      } else if (response.status === 401) {
+        onLogout();
       }
     } catch {
       setStatusMessage("can't connect to Flask");
@@ -35,10 +39,11 @@ function Dashboard({ username, onLogout }) {
     setStatusMessage("");
 
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/secrets", {
+      const response = await fetch("http://localhost:5000/api/secrets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, title, content }),
+        credentials: "include",
+        body: JSON.stringify({ title, content }),
       });
 
       const data = await response.json();
@@ -70,9 +75,10 @@ function Dashboard({ username, onLogout }) {
   async function handleUpdateSecret(id) {
     setStatusMessage("");
     try {
-      const response = await fetch(`http://127.0.0.1:5000/api/secrets/${id}`, {
+      const response = await fetch(`http://localhost:5000/api/secrets/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ title: editTitle, content: editContent }),
       });
       const data = await response.json();
@@ -90,8 +96,9 @@ function Dashboard({ username, onLogout }) {
   async function handleDeleteSecret(id) {
     setStatusMessage("");
     try {
-      const response = await fetch(`http://127.0.0.1:5000/api/secrets/${id}`, {
+      const response = await fetch(`http://localhost:5000/api/secrets/${id}`, {
         method: "DELETE",
+        credentials: "include",
       });
       const data = await response.json();
       setStatusMessage(data.message || data.error || "deleted");
@@ -105,16 +112,31 @@ function Dashboard({ username, onLogout }) {
     }
   }
 
-  async function handleDeleteAccount() {
-    setStatusMessage("");
+  async function handleLogout() {
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/account", {
+      await fetch("http://localhost:5000/api/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } finally {
+      onLogout();
+    }
+  }
+
+  async function handleDeleteAccount(e) {
+    e.preventDefault();
+    setStatusMessage("");
+
+    try {
+      const response = await fetch("http://localhost:5000/api/account", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username }),
+        credentials: "include",
+        body: JSON.stringify({ password: deletePassword }),
       });
       const data = await response.json();
       if (response.ok) {
+        setDeletePassword("");
         onLogout();
       } else {
         setStatusMessage(data.error || data.message || "failed to delete account");
@@ -235,23 +257,37 @@ function Dashboard({ username, onLogout }) {
           )}
         </div>
 
-        <div className="auth-actions">
-          <button
-            className="btn btn-secondary"
-            type="button"
-            onClick={onLogout}
-          >
-            Log out
-          </button>
-          <button
-            className="btn btn-secondary"
-            type="button"
-            style={{ backgroundColor: "#7f1d1d" }}
-            onClick={handleDeleteAccount}
-          >
-            Delete Account
-          </button>
-        </div>
+        <form
+          className="auth-form"
+          onSubmit={handleDeleteAccount}
+          style={{ marginTop: "14px" }}
+        >
+          <div className="input-group">
+            <input
+              className="auth-input"
+              type="password"
+              placeholder="confirm password to delete account"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+            />
+          </div>
+          <div className="auth-actions">
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={handleLogout}
+            >
+              Log out
+            </button>
+            <button
+              className="btn btn-secondary"
+              type="submit"
+              style={{ backgroundColor: "#7f1d1d" }}
+            >
+              Delete Account
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

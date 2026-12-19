@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, session
 from flask_cors import CORS
 import sqlite3
 import time
@@ -26,7 +26,6 @@ def init_db():
       )
       """
     )
-    conn.commit()
     conn.execute(
       """
       CREATE TABLE IF NOT EXISTS secrets (
@@ -40,7 +39,19 @@ def init_db():
     conn.commit()
 
 app = Flask(__name__)
-CORS(app)
+app.secret_key = "dev-labvault-secret-key-change-in-prod"
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SECURE"] = False
+
+CORS(
+  app,
+  supports_credentials=True,
+  origins=["http://localhost:5173"],
+)
+
+def current_user_id():
+  return session.get("user_id")
 
 @app.route("/api/signup", methods=["POST"])
 def signup():
@@ -53,16 +64,13 @@ def signup():
   try:
     with get_conn() as conn:
       conn.execute(
-        """
-        INSERT INTO users (username, password)
-        VALUES (?, ?)
-        """,
-        (username, passwd)
+        "INSERT INTO users (username, password) VALUES (?, ?)",
+        (username, passwd),
       )
       conn.commit()
-    return jsonify({"message": f"{username} signed up"})
+    return jsonify({"message": f"{username} signed up"}), 201
   except sqlite3.IntegrityError:
-    return jsonify({"message": f"{username} already exists"})
+    return jsonify({"message": f"{username} already exists"}), 409
 
 @app.route("/api/login", methods=["POST"])
 def login():
@@ -75,10 +83,9 @@ def login():
       remaining = int(BLOCK_TIME - elapsed)
       return jsonify({
         "logged_in": False,
-        "message": f"Too many attempts. Try again in {remaining}s"
+        "message": f"Too many attempts. Try again in {remaining}s",
       }), 429
-    else:
-      failed_attempts.pop(client_ip, None)
+    failed_attempts.pop(client_ip, None)
 
   data = request.get_json(silent=True) or {}
   username = (data.get("username") or "").strip()
@@ -87,79 +94,65 @@ def login():
     return jsonify({"error": "username and password are required"}), 400
 
   with get_conn() as conn:
-    loginfo = conn.execute(
-      """
-      SELECT username, password FROM users WHERE username = ?
-      """,
-      (username,)
-      ).fetchone()
-    conn.commit()
-    if loginfo and check_password_hash(loginfo["password"], password):
+    user = conn.execute(
+      "SELECT id, username, password FROM users WHERE username = ?",
+      (username,),
+    ).fetchone()
+
+    if user and check_password_hash(user["password"], password):
       failed_attempts.pop(client_ip, None)
+      session.clear()
+      session["user_id"] = user["id"]
+      session["username"] = user["username"]
       return jsonify({
         "logged_in": True,
-        "user": username,
-        "message": f"Welcome back {username}!"
-      })
-    else:
-      current_count = failed_attempts.get(client_ip, {"count": 0})["count"] + 1
-      failed_attempts[client_ip] = {"count": current_count, "last_try": time.time()}
-      return jsonify({
-        "logged_in": False,
-        "message": "Invalid Credintials",
-      })
+        "user": user["username"],
+        "message": f"Welcome back {user['username']}!",
+      }), 200
+
+    current_count = failed_attempts.get(client_ip, {"count": 0})["count"] + 1
+    failed_attempts[client_ip] = {"count": current_count, "last_try": time.time()}
+    return jsonify({
+      "logged_in": False,
+      "message": "Invalid Credentials",
+    }), 401
+
+@app.route("/api/logout", methods=["POST"])
+def logout():
+  session.clear()
+  return jsonify({"message": "logged out"}), 200
 
 @app.route("/api/secrets", methods=["POST"])
 def add_secret():
+  uid = current_user_id()
+  if not uid:
+    return jsonify({"error": "unauthorized"}), 401
+
   data = request.get_json(silent=True) or {}
-  username = (data.get("username") or "").strip()
   title = (data.get("title") or "").strip()
   content = data.get("content") or ""
-
-  if not username or not title or not content:
-    return jsonify({"error": "username, title, and content are required"}), 400
+  if not title or not content:
+    return jsonify({"error": "title and content are required"}), 400
 
   with get_conn() as conn:
-    user = conn.execute(
-      "SELECT id FROM users WHERE username = ?",
-      (username,)
-    ).fetchone()
-
-    if not user:
-      return jsonify({"error": "user not found"}), 404
-
     conn.execute(
-      """
-      INSERT INTO secrets (user_id, title, content)
-      VALUES (?, ?, ?)
-      """,
-      (user["id"], title, content)
+      "INSERT INTO secrets (user_id, title, content) VALUES (?, ?, ?)",
+      (uid, title, content),
     )
     conn.commit()
 
-  return jsonify({"message": "secret saved", "user_id": user["id"]}), 201
+  return jsonify({"message": "secret saved"}), 201
 
 @app.route("/api/secrets", methods=["GET"])
 def get_secrets():
-  username = (request.args.get("username") or "").strip()
-
-  if not username:
-    return jsonify({"error": "username is required"}), 400
+  uid = current_user_id()
+  if not uid:
+    return jsonify({"error": "unauthorized"}), 401
 
   with get_conn() as conn:
-    user = conn.execute(
-      "SELECT id FROM users WHERE username = ?",
-      (username,)
-    ).fetchone()
-
-    if not user:
-      return jsonify({"error": "user not found"}), 404
-
     rows = conn.execute(
-      """
-      SELECT id, title, content FROM secrets WHERE user_id = ?
-      """,
-      (user["id"],)
+      "SELECT id, title, content FROM secrets WHERE user_id = ?",
+      (uid,),
     ).fetchall()
 
   secrets = [
@@ -170,22 +163,22 @@ def get_secrets():
 
 @app.route("/api/secrets/<int:secret_id>", methods=["PUT"])
 def update_secret(secret_id):
+  uid = current_user_id()
+  if not uid:
+    return jsonify({"error": "unauthorized"}), 401
+
   data = request.get_json(silent=True) or {}
   title = (data.get("title") or "").strip()
   content = data.get("content") or ""
-
   if not title or not content:
     return jsonify({"error": "title and content are required"}), 400
 
   with get_conn() as conn:
     cursor = conn.execute(
-      """
-      UPDATE secrets SET title = ?, content = ? WHERE id = ?
-      """,
-      (title, content, secret_id)
+      "UPDATE secrets SET title = ?, content = ? WHERE id = ? AND user_id = ?",
+      (title, content, secret_id, uid),
     )
     conn.commit()
-
     if cursor.rowcount == 0:
       return jsonify({"error": "secret not found"}), 404
 
@@ -193,13 +186,16 @@ def update_secret(secret_id):
 
 @app.route("/api/secrets/<int:secret_id>", methods=["DELETE"])
 def delete_secret(secret_id):
+  uid = current_user_id()
+  if not uid:
+    return jsonify({"error": "unauthorized"}), 401
+
   with get_conn() as conn:
     cursor = conn.execute(
-      "DELETE FROM secrets WHERE id = ?",
-      (secret_id,)
+      "DELETE FROM secrets WHERE id = ? AND user_id = ?",
+      (secret_id, uid),
     )
     conn.commit()
-
     if cursor.rowcount == 0:
       return jsonify({"error": "secret not found"}), 404
 
@@ -207,27 +203,34 @@ def delete_secret(secret_id):
 
 @app.route("/api/account", methods=["DELETE"])
 def delete_account():
-  data = request.get_json(silent=True) or {}
-  username = (data.get("username") or "").strip()
+  uid = current_user_id()
+  if not uid:
+    return jsonify({"error": "unauthorized"}), 401
 
-  if not username:
-    return jsonify({"error": "username is required"}), 400
+  data = request.get_json(silent=True) or {}
+  password = data.get("password") or ""
+  if not password:
+    return jsonify({"error": "password is required to delete account"}), 400
 
   with get_conn() as conn:
     user = conn.execute(
-      "SELECT id FROM users WHERE username = ?",
-      (username,)
+      "SELECT id, password FROM users WHERE id = ?",
+      (uid,),
     ).fetchone()
-
     if not user:
+      session.clear()
       return jsonify({"error": "user not found"}), 404
 
-    conn.execute("DELETE FROM secrets WHERE user_id = ?", (user["id"],))
-    conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))
+    if not check_password_hash(user["password"], password):
+      return jsonify({"error": "invalid password"}), 403
+
+    conn.execute("DELETE FROM secrets WHERE user_id = ?", (uid,))
+    conn.execute("DELETE FROM users WHERE id = ?", (uid,))
     conn.commit()
 
-  return jsonify({"message": f"{username} deleted"}), 200
+  session.clear()
+  return jsonify({"message": "account deleted"}), 200
 
 if __name__ == "__main__":
   init_db()
-  app.run(host="127.0.0.1", port=5000, debug=True)
+  app.run(host="localhost", port=5000, debug=True)

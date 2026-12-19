@@ -11,9 +11,10 @@ function Login({ onLoginSuccess }) {
     setMessage("");
 
     try {
-      const response = await fetch(`http://127.0.0.1:5000${endpoint}`, {
+      const response = await fetch(`http://localhost:5000${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ username, password }),
       });
 
@@ -23,7 +24,6 @@ function Login({ onLoginSuccess }) {
       if (endpoint === "/api/login" && response.ok && data.logged_in && onLoginSuccess) {
         onLoginSuccess(data.user || username.trim());
       }
-        
     } catch {
       setMessage("can't connect to Flask");
     }
