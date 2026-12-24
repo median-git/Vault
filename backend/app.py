@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify, session
 from flask_cors import CORS
 import sqlite3
 import time
+import secrets
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = "../databases/app.db"
@@ -52,6 +53,13 @@ CORS(
 
 def current_user_id():
   return session.get("user_id")
+
+def verify_csrf():
+  expected = session.get("csrf_token")
+  sent = request.headers.get("X-CSRF-Token")
+  if not expected or not sent or not secrets.compare_digest(expected, sent):
+    return False
+  return True
 
 @app.route("/api/signup", methods=["POST"])
 def signup():
@@ -104,9 +112,12 @@ def login():
       session.clear()
       session["user_id"] = user["id"]
       session["username"] = user["username"]
+      csrf_token = secrets.token_hex(32)
+      session["csrf_token"] = csrf_token
       return jsonify({
         "logged_in": True,
         "user": user["username"],
+        "csrf_token": csrf_token,
         "message": f"Welcome back {user['username']}!",
       }), 200
 
@@ -119,6 +130,10 @@ def login():
 
 @app.route("/api/logout", methods=["POST"])
 def logout():
+  if not current_user_id():
+    return jsonify({"error": "unauthorized"}), 401
+  if not verify_csrf():
+    return jsonify({"error": "invalid CSRF token"}), 403
   session.clear()
   return jsonify({"message": "logged out"}), 200
 
@@ -127,6 +142,8 @@ def add_secret():
   uid = current_user_id()
   if not uid:
     return jsonify({"error": "unauthorized"}), 401
+  if not verify_csrf():
+    return jsonify({"error": "invalid CSRF token"}), 403
 
   data = request.get_json(silent=True) or {}
   title = (data.get("title") or "").strip()
@@ -155,17 +172,19 @@ def get_secrets():
       (uid,),
     ).fetchall()
 
-  secrets = [
+  secrets_list = [
     {"id": row["id"], "title": row["title"], "content": row["content"]}
     for row in rows
   ]
-  return jsonify({"secrets": secrets}), 200
+  return jsonify({"secrets": secrets_list}), 200
 
 @app.route("/api/secrets/<int:secret_id>", methods=["PUT"])
 def update_secret(secret_id):
   uid = current_user_id()
   if not uid:
     return jsonify({"error": "unauthorized"}), 401
+  if not verify_csrf():
+    return jsonify({"error": "invalid CSRF token"}), 403
 
   data = request.get_json(silent=True) or {}
   title = (data.get("title") or "").strip()
@@ -189,6 +208,8 @@ def delete_secret(secret_id):
   uid = current_user_id()
   if not uid:
     return jsonify({"error": "unauthorized"}), 401
+  if not verify_csrf():
+    return jsonify({"error": "invalid CSRF token"}), 403
 
   with get_conn() as conn:
     cursor = conn.execute(
@@ -206,6 +227,8 @@ def delete_account():
   uid = current_user_id()
   if not uid:
     return jsonify({"error": "unauthorized"}), 401
+  if not verify_csrf():
+    return jsonify({"error": "invalid CSRF token"}), 403
 
   data = request.get_json(silent=True) or {}
   password = data.get("password") or ""
