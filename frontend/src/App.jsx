@@ -4,15 +4,27 @@ import Dashboard from "./Dashboard.jsx";
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
+  const [csrfToken, setCsrfToken] = useState("");
+
+  function handleLoginSuccess(user, token) {
+    setCurrentUser(user);
+    setCsrfToken(token || "");
+  }
+
+  function handleLogout() {
+    setCurrentUser(null);
+    setCsrfToken("");
+  }
 
   if (!currentUser) {
-    return <Login onLoginSuccess={(user) => setCurrentUser(user)} />;
+    return <Login onLoginSuccess={handleLoginSuccess} />;
   }
 
   return (
     <Dashboard
       username={currentUser}
-      onLogout={() => setCurrentUser(null)}
+      csrfToken={csrfToken}
+      onLogout={handleLogout}
     />
   );
 }

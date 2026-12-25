@@ -22,8 +22,9 @@ function Login({ onLoginSuccess }) {
       setMessage(data.message || data.error || "answer recieved");
 
       if (endpoint === "/api/login" && response.ok && data.logged_in && onLoginSuccess) {
-        onLoginSuccess(data.user || username.trim());
+        onLoginSuccess(data.user || username.trim(), data.csrf_token || "");
       }
+
     } catch {
       setMessage("can't connect to Flask");
     }

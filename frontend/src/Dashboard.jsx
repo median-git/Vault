@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 
-function Dashboard({ username, onLogout }) {
+function Dashboard({ username, csrfToken, onLogout }) {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
@@ -11,6 +11,13 @@ function Dashboard({ username, onLogout }) {
   const [editContent, setEditContent] = useState("");
 
   const [deletePassword, setDeletePassword] = useState("");
+
+  function authHeaders(extra = {}) {
+    return {
+      ...extra,
+      "X-CSRF-Token": csrfToken || "",
+    };
+  }
 
   async function fetchSecrets() {
     try {
@@ -41,7 +48,7 @@ function Dashboard({ username, onLogout }) {
     try {
       const response = await fetch("http://localhost:5000/api/secrets", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({ title, content }),
       });
@@ -77,7 +84,7 @@ function Dashboard({ username, onLogout }) {
     try {
       const response = await fetch(`http://localhost:5000/api/secrets/${id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({ title: editTitle, content: editContent }),
       });
@@ -98,6 +105,7 @@ function Dashboard({ username, onLogout }) {
     try {
       const response = await fetch(`http://localhost:5000/api/secrets/${id}`, {
         method: "DELETE",
+        headers: authHeaders(),
         credentials: "include",
       });
       const data = await response.json();
@@ -116,6 +124,7 @@ function Dashboard({ username, onLogout }) {
     try {
       await fetch("http://localhost:5000/api/logout", {
         method: "POST",
+        headers: authHeaders(),
         credentials: "include",
       });
     } finally {
@@ -130,7 +139,7 @@ function Dashboard({ username, onLogout }) {
     try {
       const response = await fetch("http://localhost:5000/api/account", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({ password: deletePassword }),
       });
