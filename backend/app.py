@@ -7,9 +7,12 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 db = "../databases/app.db"
 
-failed_attempts = {}
 MAX_ATTEMPTS = 5
-BLOCK_TIME = 60  # seconds
+BASE_BLOCK_TIME = 60   # seconds (1 min)
+MAX_BLOCK_TIME = 900   # seconds (15 min)
+
+# Dummy hash to reduce timing differences when a username does not exist
+DUMMY_HASH = generate_password_hash("dummy-password-for-timing-mitigation")
 
 def get_conn():
     conn = sqlite3.connect(db, timeout=15)
@@ -34,6 +37,17 @@ def init_db():
         user_id INTEGER NOT NULL,
         title TEXT NOT NULL,
         content TEXT NOT NULL
+      )
+      """
+    )
+    conn.execute(
+      """
+      CREATE TABLE IF NOT EXISTS login_attempts (
+        ip TEXT NOT NULL,
+        username TEXT NOT NULL,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        locked_until REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY (ip, username)
       )
       """
     )
@@ -82,33 +96,46 @@ def signup():
 
 @app.route("/api/login", methods=["POST"])
 def login():
-  client_ip = request.remote_addr
-  record = failed_attempts.get(client_ip)
-
-  if record and record["count"] >= MAX_ATTEMPTS:
-    elapsed = time.time() - record["last_try"]
-    if elapsed < BLOCK_TIME:
-      remaining = int(BLOCK_TIME - elapsed)
-      return jsonify({
-        "logged_in": False,
-        "message": f"Too many attempts. Try again in {remaining}s",
-      }), 429
-    failed_attempts.pop(client_ip, None)
-
   data = request.get_json(silent=True) or {}
   username = (data.get("username") or "").strip()
   password = data.get("password") or ""
   if not username or not password:
     return jsonify({"error": "username and password are required"}), 400
 
+  client_ip = request.remote_addr or "unknown"
+  attempt_user = username.lower()
+  now = time.time()
+
   with get_conn() as conn:
+    record = conn.execute(
+      "SELECT fail_count, locked_until FROM login_attempts WHERE ip = ? AND username = ?",
+      (client_ip, attempt_user),
+    ).fetchone()
+
+    if record and record["locked_until"] > now:
+      remaining = int(record["locked_until"] - now)
+      return jsonify({
+        "logged_in": False,
+        "message": f"Too many attempts. Try again in {remaining}s",
+      }), 429
+
     user = conn.execute(
       "SELECT id, username, password FROM users WHERE username = ?",
       (username,),
     ).fetchone()
 
-    if user and check_password_hash(user["password"], password):
-      failed_attempts.pop(client_ip, None)
+    password_ok = check_password_hash(
+      user["password"] if user else DUMMY_HASH,
+      password,
+    )
+
+    if user and password_ok:
+      conn.execute(
+        "DELETE FROM login_attempts WHERE ip = ? AND username = ?",
+        (client_ip, attempt_user),
+      )
+      conn.commit()
+
       session.clear()
       session["user_id"] = user["id"]
       session["username"] = user["username"]
@@ -121,8 +148,25 @@ def login():
         "message": f"Welcome back {user['username']}!",
       }), 200
 
-    current_count = failed_attempts.get(client_ip, {"count": 0})["count"] + 1
-    failed_attempts[client_ip] = {"count": current_count, "last_try": time.time()}
+    fail_count = (record["fail_count"] if record else 0) + 1
+    locked_until = 0.0
+    if fail_count >= MAX_ATTEMPTS:
+      exponent = fail_count - MAX_ATTEMPTS
+      block_duration = min(BASE_BLOCK_TIME * (2 ** exponent), MAX_BLOCK_TIME)
+      locked_until = now + block_duration
+
+    conn.execute(
+      """
+      INSERT INTO login_attempts (ip, username, fail_count, locked_until)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(ip, username) DO UPDATE SET
+        fail_count = excluded.fail_count,
+        locked_until = excluded.locked_until
+      """,
+      (client_ip, attempt_user, fail_count, locked_until),
+    )
+    conn.commit()
+
     return jsonify({
       "logged_in": False,
       "message": "Invalid Credentials",
