@@ -59,6 +59,8 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SECURE"] = False
 
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+
 CORS(
   app,
   supports_credentials=True,
@@ -195,6 +197,9 @@ def add_secret():
   if not title or not content:
     return jsonify({"error": "title and content are required"}), 400
 
+  if len(title) > 120 or len(content) > 5000:
+    return jsonify({"error": "title or content is too long"}), 400
+  
   with get_conn() as conn:
     conn.execute(
       "INSERT INTO secrets (user_id, title, content) VALUES (?, ?, ?)",
@@ -236,6 +241,9 @@ def update_secret(secret_id):
   if not title or not content:
     return jsonify({"error": "title and content are required"}), 400
 
+  if len(title) > 120 or len(content) > 5000:
+    return jsonify({"error": "title or content is too long"}), 400
+  
   with get_conn() as conn:
     cursor = conn.execute(
       "UPDATE secrets SET title = ?, content = ? WHERE id = ? AND user_id = ?",
