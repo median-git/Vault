@@ -298,6 +298,21 @@ def delete_account():
   session.clear()
   return jsonify({"message": "account deleted"}), 200
 
+@app.after_request
+def add_security_headers(response):
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "connect-src 'self' http://localhost:5000 http://localhost:5173; "
+        "frame-ancestors 'none'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
 if __name__ == "__main__":
   init_db()
   app.run(host="localhost", port=5000, debug=True)

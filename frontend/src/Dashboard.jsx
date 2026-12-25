@@ -240,13 +240,9 @@ function Dashboard({ username, csrfToken, onLogout }) {
                   </div>
                 ) : (
                   <>
-                    {/* مؤقت لاختبار XSS فقط */}
-                    <div
-                      style={{ marginBottom: "6px" }}
-                      dangerouslySetInnerHTML={{
-                        __html: `<strong>${item.title}</strong>: ${item.content}`,
-                      }}
-                    />
+                    <div style={{ marginBottom: "6px" }}>
+                      <strong>{item.title}</strong>: {item.content}
+                    </div>
                     <div className="auth-actions">
                       <button
                         className="btn btn-secondary"
