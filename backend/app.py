@@ -14,10 +14,12 @@ MAX_BLOCK_TIME = 900   # seconds (15 min)
 # Dummy hash to reduce timing differences when a username does not exist
 DUMMY_HASH = generate_password_hash("dummy-password-for-timing-mitigation")
 
+
 def get_conn():
-    conn = sqlite3.connect(db, timeout=15)
-    conn.row_factory = sqlite3.Row
-    return conn
+  conn = sqlite3.connect(db, timeout=15)
+  conn.row_factory = sqlite3.Row
+  return conn
+
 
 def init_db():
   with get_conn() as conn:
@@ -53,22 +55,25 @@ def init_db():
     )
     conn.commit()
 
+
 app = Flask(__name__)
 app.secret_key = "dev-labvault-secret-key-change-in-prod"
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SECURE"] = False
-
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
 CORS(
   app,
   supports_credentials=True,
   origins=["http://localhost:5173"],
+  methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allow_headers=["Content-Type", "X-CSRF-Token"],
 )
 
 def current_user_id():
   return session.get("user_id")
+
 
 def verify_csrf():
   expected = session.get("csrf_token")
@@ -77,13 +82,32 @@ def verify_csrf():
     return False
   return True
 
+
+def get_json_dict():
+  data = request.get_json(silent=True)
+  return data if isinstance(data, dict) else None
+
+
+@app.errorhandler(413)
+def payload_too_large(_error):
+  return jsonify({"error": "payload too large"}), 413
+
+
 @app.route("/api/signup", methods=["POST"])
 def signup():
-  data = request.get_json(silent=True) or {}
-  username = (data.get("username") or "").strip()
-  password = data.get("password") or ""
+  data = get_json_dict()
+  if data is None:
+    return jsonify({"error": "invalid json"}), 400
+
+  username = data.get("username")
+  password = data.get("password")
+  if not isinstance(username, str) or not isinstance(password, str):
+    return jsonify({"error": "username and password must be strings"}), 400
+
+  username = username.strip()
   if not username or not password:
     return jsonify({"error": "username and password are required"}), 400
+
   passwd = generate_password_hash(password)
   try:
     with get_conn() as conn:
@@ -96,11 +120,19 @@ def signup():
   except sqlite3.IntegrityError:
     return jsonify({"message": f"{username} already exists"}), 409
 
+
 @app.route("/api/login", methods=["POST"])
 def login():
-  data = request.get_json(silent=True) or {}
-  username = (data.get("username") or "").strip()
-  password = data.get("password") or ""
+  data = get_json_dict()
+  if data is None:
+    return jsonify({"error": "invalid json"}), 400
+
+  username = data.get("username")
+  password = data.get("password")
+  if not isinstance(username, str) or not isinstance(password, str):
+    return jsonify({"error": "username and password must be strings"}), 400
+
+  username = username.strip()
   if not username or not password:
     return jsonify({"error": "username and password are required"}), 400
 
@@ -174,6 +206,7 @@ def login():
       "message": "Invalid Credentials",
     }), 401
 
+
 @app.route("/api/logout", methods=["POST"])
 def logout():
   if not current_user_id():
@@ -183,6 +216,7 @@ def logout():
   session.clear()
   return jsonify({"message": "logged out"}), 200
 
+
 @app.route("/api/secrets", methods=["POST"])
 def add_secret():
   uid = current_user_id()
@@ -191,15 +225,22 @@ def add_secret():
   if not verify_csrf():
     return jsonify({"error": "invalid CSRF token"}), 403
 
-  data = request.get_json(silent=True) or {}
-  title = (data.get("title") or "").strip()
-  content = data.get("content") or ""
+  data = get_json_dict()
+  if data is None:
+    return jsonify({"error": "invalid json"}), 400
+
+  title = data.get("title")
+  content = data.get("content")
+  if not isinstance(title, str) or not isinstance(content, str):
+    return jsonify({"error": "title and content must be strings"}), 400
+
+  title = title.strip()
   if not title or not content:
     return jsonify({"error": "title and content are required"}), 400
 
   if len(title) > 120 or len(content) > 5000:
     return jsonify({"error": "title or content is too long"}), 400
-  
+
   with get_conn() as conn:
     conn.execute(
       "INSERT INTO secrets (user_id, title, content) VALUES (?, ?, ?)",
@@ -208,6 +249,7 @@ def add_secret():
     conn.commit()
 
   return jsonify({"message": "secret saved"}), 201
+
 
 @app.route("/api/secrets", methods=["GET"])
 def get_secrets():
@@ -227,6 +269,7 @@ def get_secrets():
   ]
   return jsonify({"secrets": secrets_list}), 200
 
+
 @app.route("/api/secrets/<int:secret_id>", methods=["PUT"])
 def update_secret(secret_id):
   uid = current_user_id()
@@ -235,15 +278,22 @@ def update_secret(secret_id):
   if not verify_csrf():
     return jsonify({"error": "invalid CSRF token"}), 403
 
-  data = request.get_json(silent=True) or {}
-  title = (data.get("title") or "").strip()
-  content = data.get("content") or ""
+  data = get_json_dict()
+  if data is None:
+    return jsonify({"error": "invalid json"}), 400
+
+  title = data.get("title")
+  content = data.get("content")
+  if not isinstance(title, str) or not isinstance(content, str):
+    return jsonify({"error": "title and content must be strings"}), 400
+
+  title = title.strip()
   if not title or not content:
     return jsonify({"error": "title and content are required"}), 400
 
   if len(title) > 120 or len(content) > 5000:
     return jsonify({"error": "title or content is too long"}), 400
-  
+
   with get_conn() as conn:
     cursor = conn.execute(
       "UPDATE secrets SET title = ?, content = ? WHERE id = ? AND user_id = ?",
@@ -254,6 +304,7 @@ def update_secret(secret_id):
       return jsonify({"error": "secret not found"}), 404
 
   return jsonify({"message": "secret updated"}), 200
+
 
 @app.route("/api/secrets/<int:secret_id>", methods=["DELETE"])
 def delete_secret(secret_id):
@@ -274,6 +325,7 @@ def delete_secret(secret_id):
 
   return jsonify({"message": "secret deleted"}), 200
 
+
 @app.route("/api/account", methods=["DELETE"])
 def delete_account():
   uid = current_user_id()
@@ -282,9 +334,12 @@ def delete_account():
   if not verify_csrf():
     return jsonify({"error": "invalid CSRF token"}), 403
 
-  data = request.get_json(silent=True) or {}
-  password = data.get("password") or ""
-  if not password:
+  data = get_json_dict()
+  if data is None:
+    return jsonify({"error": "invalid json"}), 400
+
+  password = data.get("password")
+  if not isinstance(password, str) or not password:
     return jsonify({"error": "password is required to delete account"}), 400
 
   with get_conn() as conn:
@@ -306,20 +361,22 @@ def delete_account():
   session.clear()
   return jsonify({"message": "account deleted"}), 200
 
+
 @app.after_request
 def add_security_headers(response):
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; "
-        "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; "
-        "connect-src 'self' http://localhost:5000 http://localhost:5173; "
-        "frame-ancestors 'none'"
-    )
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    return response
+  response.headers["Content-Security-Policy"] = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "connect-src 'self' http://localhost:5000 http://localhost:5173; "
+    "frame-ancestors 'none'"
+  )
+  response.headers["X-Content-Type-Options"] = "nosniff"
+  response.headers["X-Frame-Options"] = "DENY"
+  response.headers["Referrer-Policy"] = "no-referrer"
+  return response
+
 
 if __name__ == "__main__":
   init_db()
